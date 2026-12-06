@@ -30,7 +30,3 @@ npm run size
 npm run consumers
 npm run docx:soffice # local LibreOffice check
 ```
-
-## License
-
-MIT
