@@ -175,21 +175,21 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
       if (Array.isArray(value)) { value.forEach(visit); return }
       if (!value || typeof value !== 'object') return
       if (value.t === 'Note') order.push(value)
-      else if (value.t === 'Table' || value.t === 'Figure') visit([value.c[1][1], value.c.slice(2)])
+      else if (value.t === 'Table') visit([value.c[1][1], value.c.slice(2)])
+      else if (value.t === 'Figure') visit([value.c[2], value.c[1][1]])
       else visit(value.c)
     }
     if (!links.length) return
     visit(doc)
-    for (let i = 0; i < order.length; i++) visit(order[i].c)
     const numbers = new Map(order.map((note, i) => [note, String(i + 1)]))
     const anchors = new Map<string, { id: string, number: string }>()
+    let n = 1
     for (const { key, text, target } of links) {
       let anchor = anchors.get(key)
       if (!anchor) {
         const note = notes.get(key)!
-        let n = anchors.size + 1
         while (ids.has(`carve-fnref-${n}`)) n++
-        anchor = { id: `carve-fnref-${n}`, number: numbers.get(note) ?? key }
+        anchor = { id: `carve-fnref-${n}`, number: numbers.get(note) ?? key } // A note only in other notes has no number.
         ids.add(anchor.id)
         anchors.set(key, anchor)
         Object.assign(note, item('Span', [[anchor.id, [], []], [item('Note', note.c)]]))

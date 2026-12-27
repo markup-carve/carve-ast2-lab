@@ -226,6 +226,13 @@ describe('Pandoc text the reader sees', () => {
     expect(again).toEqual([['1', '#carve-fnref-2'], ['2', '#carve-fnref-3']])
   })
 
+  it('numbers a figure before its caption and leaves a note without a number its label', () => {
+    const labels = (source: string) => convert(source).doc.blocks.at(-1).c.filter((part: any) => part.t === 'Superscript').map((part: any) => part.c[0].c[1][0].c)
+    expect(labels('> quote[^q]\n^ caption[^c]\n\nagain[^q] and[^c]\n\n[^q]: one\n\n[^c]: two\n')).toEqual(['1', '2'])
+    const { doc } = convert('a[^x]\n\n[^x]: b[^deep] c[^deep]\n\n[^deep]: d\n')
+    expect(JSON.stringify(doc)).toContain('[{"t":"Str","c":"deep"}],["#carve-fnref-1",""]')
+  })
+
   it('keeps a task marker in an attributed paragraph', () => {
     const [list] = convert('- [x] {#task}\n  here\n').doc.blocks
     expect(list.c[0][0]).toMatchObject({ t: 'Div', c: [['task', [], []], [{ t: 'Para', c: [{ t: 'Str', c: '[x]' }, { t: 'Space' }, { t: 'Str', c: 'here' }] }]] })
