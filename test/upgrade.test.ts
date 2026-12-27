@@ -141,6 +141,75 @@ describe('downgrade of 2.0-only shapes', () => {
     expect(validate12(back)).toBe(true)
     expect(back.children[0].rowGroups?.bodies?.[0]?.attrs).toEqual({ classes: ['totals'] })
   })
+
+  const valid = (tree: any) => {
+    expect(validate20(tree), JSON.stringify(validate20.errors?.[0])).toBe(true)
+    const { tree: back, losses } = downgrade(tree)
+    expect(validate12(back), JSON.stringify(validate12.errors?.[0])).toBe(true)
+    return { node: (back as any).children[0], losses, carve: renderCarve(fromAstJson(back as any)) }
+  }
+
+  it('reads a cell with one wrapper and no sourceContent as inline', () => {
+    const tree = upgrade(toAstJson(parse('| abc |\n')) as any)
+    delete tree.children[0].children[0].children[0].children[0].sourceContent
+    const { node, losses } = valid(tree)
+    expect(node.rows[0].cells[0].children).toMatchObject([{ type: 'text', value: 'abc' }])
+    expect(losses).toEqual([])
+  })
+
+  it('writes a wrapper beside other blocks as a paragraph and reports it', () => {
+    const tree = upgrade(toAstJson(parse('| abc |\n')) as any)
+    const cell = tree.children[0].children[0].children[0].children[0]
+    delete cell.sourceContent
+    cell.children.push(upgrade(toAstJson(parse('- x\n')) as any).children[0])
+    const { node, losses } = valid(tree)
+    expect(node.rows[0].cells[0].blocks.map((block: any) => block.type)).toEqual(['paragraph', 'list'])
+    expect(losses).toEqual(['/children/0/children/0/children/0/children/0/children/0/type'])
+  })
+
+  it('turns a cell join into a line break where the cell has other blocks', () => {
+    const tree = upgrade(toAstJson(parse('| abc |\n')) as any)
+    const cell = tree.children[0].children[0].children[0].children[0]
+    delete cell.sourceContent
+    cell.children[0].children.push({ type: 'cell_wrap', line: 1 }, { type: 'text', value: 'd' })
+    cell.children.push(upgrade(toAstJson(parse('- x\n')) as any).children[0])
+    const { node, losses } = valid(tree)
+    expect(node.rows[0].cells[0].blocks[0].children[1]).toEqual({ type: 'soft_break' })
+    const wrapper = '/children/0/children/0/children/0/children/0/children/0'
+    expect(losses).toEqual([`${wrapper}/type`, `${wrapper}/children/1/type`])
+    const again = upgrade(downgrade(tree).tree as any)
+    expect(validate20(again), JSON.stringify(validate20.errors?.[0])).toBe(true)
+  })
+
+  it('reports a block image flag on an unwrapped cell and leaves metadata alone', () => {
+    const tree = upgrade(toAstJson(parse('| abc |\n')) as any)
+    tree.children[0].children[0].children[0].children[0].children[0].blockImage = true
+    tree.metadata = { type: 'table_cell' }
+    expect(valid(tree).losses).toEqual(['/children/0/children/0/children/0/children/0/children/0/blockImage', '/metadata'])
+  })
+
+  it('writes a figure around an unsupported block as a composite figure and reports it', () => {
+    const tree = upgrade(toAstJson(parse('![fig](x)\n^ cap\n')) as any)
+    tree.children[0].children = [...upgrade(toAstJson(parse('# hi\n\ntext\n')) as any).children]
+    tree.children[0].caption.short = [{ type: 'text', value: 's' }]
+    const { node, losses, carve } = valid(tree)
+    expect(node.type).toBe('figure_group')
+    expect(node.children.map((child: any) => child.type)).toEqual(['heading', 'paragraph'])
+    expect(losses).toEqual(['/children/0/type', '/children/0/caption/short'])
+    expect(carve).toContain('^ cap')
+    tree.children[0].children = []
+    expect(valid(tree).node.type).toBe('figure_group')
+  })
+
+  it('reports the language of a code block and keeps its syntax', () => {
+    for (const [fence, lang] of [['```', undefined], ['```js', 'js']]) {
+      const tree = upgrade(toAstJson(parse(`${fence}\nx\n\`\`\`\n`)) as any)
+      tree.children[0].lang = 'de'
+      const { node, losses } = valid(tree)
+      expect(node.lang).toBe(lang)
+      expect(losses).toEqual(['/children/0/lang'])
+    }
+  })
 })
 
 describe('caption downgrade', () => {

@@ -5,6 +5,7 @@ import type { Tree } from './upgrade.ts'
 
 const schema12 = JSON.parse(readFileSync(new URL('../spec/resources/ast-schema.json', import.meta.url), 'utf8'))
 const allowed = Object.fromEntries(Object.entries(schema12.$defs).map(([name, def]) => [name, new Set(Object.keys((def as Tree).properties ?? {}))])) as Record<string, Set<string>>
+const figureTargets = new Set(schema12.$defs.figure.properties.target.oneOf.map((ref: Tree) => ref.$ref.split('/').at(-1)))
 
 export interface DowngradeResult {
   tree: Tree
@@ -53,7 +54,7 @@ export function downgrade(tree20: Tree): DowngradeResult {
       losses.push(`${path}/${key}`)
       delete node[key]
     }
-    if ('lang' in node && node.type !== 'code_block') {
+    if ('lang' in node) {
       losses.push(`${path}/lang`)
       delete node.lang
     }
@@ -134,19 +135,41 @@ export function downgrade(tree20: Tree): DowngradeResult {
         move(node, 'children', 'cells')
         break
       case 'table_cell':
-        if (node.sourceContent === 'inline') {
+        if (node.sourceContent === 'inline' || (node.sourceContent === undefined && node.children.length === 1 && node.children[0].type === 'cell_paragraph')) {
           const wrapper = node.children[0]
           if (node.children.length !== 1 || wrapper?.type !== 'cell_paragraph') losses.push(`${path}/children`)
-          for (const key of ['attrs', 'pos', 'segments', 'metadata', 'dir', 'lang']) {
+          for (const key of ['attrs', 'pos', 'segments', 'metadata', 'dir', 'lang', 'blockImage']) {
             if (key in (wrapper ?? {})) losses.push(`${path}/children/0/${key}`)
           }
           node.children = wrapper?.children ?? []
         }
-        else move(node, 'children', 'blocks')
+        else {
+          node.blocks = node.children.map((child: Tree, i: number) => {
+            if (child.type !== 'cell_paragraph') return child
+            losses.push(`${path}/children/${i}/type`)
+            const children = child.children.map((inline: Tree, j: number) => {
+              if (inline.type !== 'cell_wrap') return inline
+              // Only inline cells may hold a `cell_wrap`; in a paragraph the same join is a `soft_break`.
+              losses.push(`${path}/children/${i}/children/${j}/type`)
+              return { type: 'soft_break', ...(inline.pos ? { pos: inline.pos } : {}) }
+            })
+            return { ...child, type: 'paragraph', children }
+          })
+          delete node.children
+        }
         delete node.sourceContent
         break
       case 'figure':
         if (node.kind !== undefined) losses.push(`${path}/kind`)
+        if (!figureTargets.has(node.children[0]?.type)) {
+          // 1.2 has no figure around this block; a composite figure keeps all children and the caption.
+          losses.push(`${path}/type`)
+          if (node.caption.short) losses.push(`${path}/caption/short`)
+          node.type = 'figure_group'
+          node.caption = unpackCaption(node.caption, `${path}/caption`)
+          delete node.kind
+          break
+        }
         if (node.children.length !== 1) losses.push(`${path}/children`)
         node.target = node.children[0]
         delete node.children
