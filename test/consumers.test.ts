@@ -212,6 +212,25 @@ describe('Pandoc text the reader sees', () => {
     expect(new Set(JSON.stringify(doc).match(/"carve-fnref-\d+"/g)).size).toBe(n - 1)
   })
 
+  it('keeps a note at its first reference outside other notes', () => {
+    const { doc } = convert('Read[^a] then[^b]\n\n[^a]: A[^b].\n\n[^b]: B-body.\n')
+    const [, a, , b] = doc.blocks[0].c
+    expect(JSON.stringify(a)).not.toContain('B-body')
+    expect(JSON.stringify(a)).toContain('"#carve-fnref-1"')
+    expect(b).toMatchObject({ t: 'Span', c: [['carve-fnref-1', [], []], [{ t: 'Note' }]] })
+  })
+
+  it('shows the number of the note and avoids authored ids', () => {
+    const { doc } = convert('{#carve-fnref-1}\nx\n\na[^2] b[^1] c[^2]^[inline] d[^1]\n\n[^1]: one\n\n[^2]: two\n')
+    const again = doc.blocks[1].c.filter((part: any) => part.t === 'Superscript').map((part: any) => [part.c[0].c[1][0].c, part.c[0].c[2][0]])
+    expect(again).toEqual([['1', '#carve-fnref-2'], ['2', '#carve-fnref-3']])
+  })
+
+  it('keeps a task marker in an attributed paragraph', () => {
+    const [list] = convert('- [x] {#task}\n  here\n').doc.blocks
+    expect(list.c[0][0]).toMatchObject({ t: 'Div', c: [['task', [], []], [{ t: 'Para', c: [{ t: 'Str', c: '[x]' }, { t: 'Space' }, { t: 'Str', c: 'here' }] }]] })
+  })
+
   it('leaves a footnote used once unwrapped', () => {
     const { doc, losses } = convert('x[^n]\n\n[^n]: Body.\n')
     expect(doc.blocks[0].c[1].t).toBe('Note')
@@ -222,6 +241,7 @@ describe('Pandoc text the reader sees', () => {
     const { doc, losses } = convert('see [x][lost] ![alt][gone]\n')
     expect(doc.blocks[0].c.map((part: any) => part.c)).toEqual(['see ', '[x][lost]', ' ', '![alt][gone]'])
     expect(losses).toEqual([])
+    expect(convert('[a\u2028%%b][lost]\n').doc.blocks[0].c).toEqual([{ t: 'Str', c: '[a\u2028%%b][lost]' }])
     expect(convert('[a\nb][lost]\n').doc.blocks[0].c.map((part: any) => part.t)).toEqual(['Str', 'SoftBreak', 'Str'])
   })
 
