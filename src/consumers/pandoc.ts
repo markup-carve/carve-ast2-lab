@@ -29,7 +29,8 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
     const content = () => inlineList(node.children, `${path}/children`)
     switch (node.type) {
       case 'text': case 'escaped_text': case 'literal_inline': return [item('Str', node.value ?? '')]
-      case 'soft_break': case 'cell_wrap': return [item('SoftBreak')]
+      case 'soft_break': return [item('SoftBreak')]
+      case 'cell_wrap': return [item('Space')]
       case 'hard_break': return [item('LineBreak')]
       case 'non_breaking_space': return [item('Str', '\u00a0')]
       case 'smart_punctuation': return [item('Str', node.glyph ?? node.source ?? '')]

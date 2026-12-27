@@ -136,7 +136,7 @@ describe('merged table cells', () => {
   const flat = (value: any): string => {
     if (Array.isArray(value)) return value.map(flat).join('')
     if (value?.t === 'Str') return value.c
-    if (value?.t === 'SoftBreak') return ' '
+    if (value?.t === 'Space') return ' '
     return value?.c ? flat(value.c) : ''
   }
   const grid = (part: any[]) => part.map((row) => row[1].map((cell: any) => [flat(cell[4]), cell[2], cell[3]]))

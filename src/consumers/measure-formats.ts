@@ -78,7 +78,7 @@ for (const file of files) {
   if (pandocTables.length < tables.length) structuralFailures.push({ file: basename(file), reason: `Pandoc tables ${pandocTables.length}/${tables.length}` })
   if (pandocFigures.length < figures.length) structuralFailures.push({ file: basename(file), reason: `Pandoc figures ${pandocFigures.length}/${figures.length}` })
   for (let ti = 0; ti < Math.min(tables.length, pandocTables.length); ti++) {
-    const expected = tables[ti].children.flatMap((group: Tree) => visibleCells(group.children))
+    const expected = tables[ti].children.flatMap((group: Tree) => [...visibleCells(group.children.slice(0, group.headRows ?? 0)), ...visibleCells(group.children.slice(group.headRows ?? 0))])
     const parts = pandocTables[ti].c
     const rows = [...(parts[3]?.[1] ?? []), ...(parts[4] ?? []).flatMap((body: any) => [...body[2], ...body[3]]), ...(parts[5]?.[1] ?? [])]
     const actual = rows.flatMap((row: any) => row[1] ?? [])
