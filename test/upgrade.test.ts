@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parse, toAstJson, fromAstJson, renderCarve } from '@markup-carve/carve'
-import { loadValidator } from '../src/measure.ts'
+import { citations, parse, toAstJson, fromAstJson, renderCarve } from '@markup-carve/carve'
+import { countNodes, loadValidator } from '../src/measure.ts'
 import { upgrade } from '../src/upgrade.ts'
 import { downgrade } from '../src/downgrade.ts'
 
@@ -160,5 +160,48 @@ describe('block image flag', () => {
     expect(validate20(tree)).toBe(true)
     tree.children[0].blockImage = false
     expect(validate20(tree)).toBe(false)
+  })
+})
+
+describe('citations', () => {
+  it('keep their keys through both conversions', () => {
+    const parsed = parse('[see @doe, p. 3; -@roe]\n\n[@doe]: info\n\n[@roe]: more\n', { extensions: [citations()] })
+    const original = toAstJson(parsed) as any
+    const next = upgrade(original)
+    expect(validate20(next), JSON.stringify(validate20.errors?.[0])).toBe(true)
+    expect(next.children[1]).toMatchObject({ type: 'citation_definition', key: 'doe', namespace: 'citation' })
+    const previous = downgrade(next)
+    expect(previous.losses).toEqual([])
+    expect(validate12(previous.tree)).toBe(true)
+    expect(previous.tree).toEqual(original)
+    expect(renderCarve(fromAstJson(previous.tree as any))).toBe(renderCarve(parsed))
+  })
+})
+
+describe('attributes named like node fields', () => {
+  for (const attributes of ['type=table', 'type=text lang=en', 'type=note', 'type=footnote key=n', 'type=inline_extension name=x']) it(`stay data: {${attributes}}`, () => {
+    const original = toAstJson(parse(`{${attributes}}\n# Hi\n`)) as any
+    expect(validate12(original)).toBe(true)
+    expect(countNodes(original)).toBe(3)
+    const next = upgrade(original)
+    expect(validate20(next), JSON.stringify(validate20.errors?.[0])).toBe(true)
+    expect(next.children[0].attrs).toEqual(original.children[0].attrs)
+    expect(next.extensions).toBeUndefined()
+    expect(countNodes(next)).toBe(3)
+    expect(downgrade(next)).toEqual({ tree: original, losses: [] })
+  })
+
+  it('stay data on table groups', () => {
+    const original = toAstJson(parse('{header-rows=1}\n| a |\n| b |\n')) as any
+    original.children[0].rowGroups.bodies[0].attrs = { keyValues: { type: 'table' } }
+    expect(validate12(original)).toBe(true)
+    expect(downgrade(upgrade(original)).tree).toEqual(original)
+  })
+
+  it('stay data in an extension payload', () => {
+    const original = toAstJson(parse('Text.\n')) as any
+    original.children[0] = { type: 'block_extension', name: 'org.example.chart', fallback: original.children[0], payload: { format: 'json', value: { type: 'table', lang: 'en' } } }
+    expect(validate12(original)).toBe(true)
+    expect(downgrade(upgrade(original))).toEqual({ tree: original, losses: [] })
   })
 })

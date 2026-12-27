@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { parse, toAstJson } from '@markup-carve/carve'
 import { corpusFiles } from './measure.ts'
+import { contentEntries } from './nodes.ts'
 import { upgrade, type Tree } from './upgrade.ts'
 
 const names = [
@@ -69,7 +70,7 @@ function transform(tree: Tree, cause: string) {
       if (type === 'mention') changes.push(['target', 'user'])
       for (const [from, to] of changes) if (from in node) { node[to] = node[from]; delete node[from] }
     }
-    Object.values(node).forEach(visit)
+    for (const [, child] of contentEntries(node)) visit(child)
   }
   visit(tree)
   return tree

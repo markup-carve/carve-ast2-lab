@@ -1,3 +1,5 @@
+import { contentEntries, isOpaque } from './nodes.ts'
+
 export type Tree = Record<string, any>
 
 const refs: Record<string, [string, string]> = {
@@ -12,7 +14,7 @@ const statuses: Record<string, string> = {
 }
 
 function move(node: Tree, from: string, to: string) {
-  if (from in node) {
+  if (from !== to && from in node) {
     node[to] = node[from]
     delete node[from]
   }
@@ -27,11 +29,11 @@ function caption(inline: unknown[], short?: unknown[]) {
 }
 
 export function upgrade(tree12: Tree): Tree {
-  function visit(value: any): any {
-    if (Array.isArray(value)) return value.map(visit)
+  function visit(value: any, opaque = false): any {
+    if (Array.isArray(value)) return value.map((v) => visit(v, opaque))
     if (value === null || typeof value !== 'object') return value
-    const node: Tree = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, visit(v)]))
-    if (!node.type) return node
+    const node: Tree = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === 'object' ? visit(v, opaque || isOpaque(value, k)) : v]))
+    if (opaque || !node.type) return node
     const original = value as Tree
     switch (node.type) {
       case 'document':
@@ -46,7 +48,7 @@ export function upgrade(tree12: Tree): Tree {
           if (!value || typeof value !== 'object') return
           if (value.data?.['org.markup-carve.ast12']) names.add('org.markup-carve.ast12')
           if (value.type === 'inline_extension' || value.type === 'block_extension') names.add(value.name)
-          Object.values(value).forEach(scan)
+          for (const [, child] of contentEntries(value)) scan(child)
         }
         node.children.forEach(scan)
         if (node.data) names.add('org.markup-carve.ast12')

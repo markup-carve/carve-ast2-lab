@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { isOpaque } from './nodes.ts'
 import type { Tree } from './upgrade.ts'
 
 const schema12 = JSON.parse(readFileSync(new URL('../spec/resources/ast-schema.json', import.meta.url), 'utf8'))
@@ -16,7 +17,7 @@ const refs: Record<string, string> = {
 }
 
 function move(node: Tree, from: string, to: string) {
-  if (from in node) {
+  if (from !== to && from in node) {
     node[to] = node[from]
     delete node[from]
   }
@@ -36,11 +37,11 @@ export function downgrade(tree20: Tree): DowngradeResult {
     for (const key of Object.keys(paragraph)) if (!['type', 'children', 'blockImage'].includes(key)) losses.push(`${path}/children/${index}/${key}`)
     return paragraph.children
   }
-  function visit(value: any, path: string): any {
-    if (Array.isArray(value)) return value.map((v, i) => visit(v, `${path}/${i}`))
+  function visit(value: any, path: string, opaque = false): any {
+    if (Array.isArray(value)) return value.map((v, i) => visit(v, `${path}/${i}`, opaque))
     if (value === null || typeof value !== 'object') return value
-    const node: Tree = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, visit(v, `${path}/${k}`)]))
-    if (!node.type) return node
+    const node: Tree = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === 'object' ? visit(v, `${path}/${k}`, opaque || isOpaque(value, k)) : v]))
+    if (opaque || !node.type) return node
     const legacy = node.data?.['org.markup-carve.ast12']
     const sourceVersion = node.type === 'document' ? legacy?.astVersion : undefined
     if (node.data) {

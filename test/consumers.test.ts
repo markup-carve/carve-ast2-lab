@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { coverage, slots20 } from '../src/consumers/walk.ts'
+import { coverage, slots12, slots20 } from '../src/consumers/walk.ts'
 import { toPandoc, validatePandoc } from '../src/consumers/pandoc.ts'
 import { toDocx, validateDocx } from '../src/consumers/docx.ts'
-import { parse, toAstJson } from '@markup-carve/carve'
+import { htmlToAst, parse, toAstJson } from '@markup-carve/carve'
 import { upgrade } from '../src/upgrade.ts'
 
 const hasPandoc = spawnSync('pandoc', ['--version']).status === 0
@@ -22,6 +22,26 @@ describe('consumer walker', () => {
   it('fails coverage when a secondary slot is hidden', () => {
     const broken = { ...slots20, table: ['children'] }
     expect(coverage(document([table]), broken).missing).toContain('/children/0/caption')
+  })
+})
+
+describe('walker coverage', () => {
+  it('ignores an attribute named type', () => {
+    const old = toAstJson(parse('{type=note}\n# Hi\n')) as any
+    expect(coverage(old, slots12)).toMatchObject({ total: 3, reached: 3, missing: [] })
+    expect(coverage(upgrade(old), slots20)).toMatchObject({ total: 3, reached: 3, missing: [] })
+  })
+  it('reaches ruby text in both versions', () => {
+    const old = toAstJson(htmlToAst('<p><ruby>東<rt>とう</rt></ruby></p>').value) as any
+    expect(coverage(old, slots12)).toMatchObject({ total: 5, reached: 5, missing: [] })
+    expect(coverage(upgrade(old), slots20)).toMatchObject({ total: 6, reached: 6, missing: [] })
+  })
+  it('looks each node up once', () => {
+    const includes = vi.spyOn(Array.prototype, 'includes')
+    coverage(document(Array.from({ length: 50 }, () => paragraph('word'))), slots20)
+    const calls = includes.mock.calls.length
+    includes.mockRestore()
+    expect(calls).toBeLessThan(50)
   })
 })
 
@@ -101,5 +121,12 @@ describe('DOCX image placeholder', () => {
   it('is reported as a loss', () => {
     const tree = upgrade(toAstJson(parse('![a](x.png)\n^ Caption\n')) as any)
     expect(toDocx(tree).losses.some((l: any) => l.type === 'image')).toBe(true)
+  })
+})
+
+describe('footnote index', () => {
+  it('ignores an attribute map that looks like a footnote', () => {
+    const tree = upgrade(toAstJson(parse('{type=footnote key=n}\n# Hi\n')) as any)
+    expect(toPandoc(tree).losses).toEqual([])
   })
 })
