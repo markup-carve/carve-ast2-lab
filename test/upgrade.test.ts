@@ -173,8 +173,10 @@ describe('downgrade of 2.0-only shapes', () => {
     delete cell.sourceContent
     cell.children[0].children.push({ type: 'cell_wrap', line: 1 }, { type: 'text', value: 'd' })
     cell.children.push(upgrade(toAstJson(parse('- x\n')) as any).children[0])
-    const { node } = valid(tree)
+    const { node, losses } = valid(tree)
     expect(node.rows[0].cells[0].blocks[0].children[1]).toEqual({ type: 'soft_break' })
+    const wrapper = '/children/0/children/0/children/0/children/0/children/0'
+    expect(losses).toEqual([`${wrapper}/type`, `${wrapper}/children/1/type`])
     const again = upgrade(downgrade(tree).tree as any)
     expect(validate20(again), JSON.stringify(validate20.errors?.[0])).toBe(true)
   })
