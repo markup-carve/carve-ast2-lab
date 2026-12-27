@@ -6,6 +6,9 @@ import { coveredMarkers, tableWidth } from '../table.ts'
 import type { Tree } from '../upgrade.ts'
 import type { Loss } from './pandoc.ts'
 
+// Characters XML 1.0 cannot hold, lone surrogates included.
+const forbidden = /[\0-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]/gu
+const storable = (value: unknown) => String(value ?? '').replace(forbidden, '\ufffd')
 const esc = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const crcTable = Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0 })
 function crc(data: Buffer) { let n = 0xffffffff; for (const byte of data) n = crcTable[(n ^ byte) & 255] ^ (n >>> 8); return (n ^ 0xffffffff) >>> 0 }
@@ -35,10 +38,14 @@ export function toDocx(tree: Tree): { bytes: Buffer, losses: Loss[] } {
   const lost = (node: Tree, path: string) => { losses.push({ type: node.type, path }); return '' }
   const inlines = (nodes: Tree[] = [], path: string): string => nodes.map((node, i) => {
     const here = `${path}/${i}`
-    if (['text', 'escaped_text', 'literal_inline', 'code'].includes(node.type)) return `<w:r><w:t xml:space="preserve">${esc(node.value)}</w:t></w:r>`
+    if (['text', 'escaped_text', 'literal_inline', 'code'].includes(node.type)) {
+      const value = storable(node.value)
+      if (value !== (node.value ?? '')) lost(node, here)
+      return `<w:r><w:t xml:space="preserve">${esc(value)}</w:t></w:r>`
+    }
     if (node.type === 'soft_break') return '<w:r><w:br/></w:r>'
     if (node.type === 'hard_break') return '<w:r><w:br w:type="textWrapping"/></w:r>'
-    if (node.type === 'image') { losses.push({ type: node.type, path: here }); return `<w:r><w:t>[Image: ${esc(node.alt ?? node.src ?? '')}]</w:t></w:r>` }
+    if (node.type === 'image') { losses.push({ type: node.type, path: here }); return `<w:r><w:t>[Image: ${esc(storable(node.alt ?? node.src))}]</w:t></w:r>` }
     // The trial writes no run properties or hyperlinks: the text survives, the markup is a loss.
     if (node.children) { losses.push({ type: node.type, path: here }); return inlines(node.children, `${here}/children`) }
     return lost(node, here)

@@ -191,3 +191,101 @@ describe('merged table cells', () => {
     expect(toDocx(tree).losses).toEqual([])
   })
 })
+
+describe('Pandoc text the reader sees', () => {
+  const convert = (source: string) => toPandoc(upgrade(toAstJson(parse(source)) as any))
+  const count = (doc: any, t: string) => JSON.stringify(doc).split(`"t":"${t}"`).length - 1
+
+  it('writes a repeated footnote once and links back to it', () => {
+    const { doc, losses } = convert('x[^n] y[^n]\n\n[^n]: Body.\n')
+    expect(count(doc, 'Note')).toBe(1)
+    const [, note, , again] = doc.blocks[0].c
+    expect(note).toMatchObject({ t: 'Span', c: [['carve-fnref-1', [], []], [{ t: 'Note' }]] })
+    expect(again.c[0].c[2]).toEqual(['#carve-fnref-1', ''])
+    expect(losses).toEqual([{ type: 'footnote_ref', path: '/children/0/children/3' }])
+  })
+
+  it('writes each of a chain of repeated footnotes once', () => {
+    const n = 14
+    const { doc } = convert('start[^n0]\n\n' + Array.from({ length: n }, (_, i) => `[^n${i}]: ` + (i === n - 1 ? 'end' : `[^n${i + 1}]`.repeat(2))).join('\n\n') + '\n')
+    expect(count(doc, 'Note')).toBe(n)
+    expect(new Set(JSON.stringify(doc).match(/"carve-fnref-\d+"/g)).size).toBe(n - 1)
+  })
+
+  it('keeps a note at its first reference outside other notes', () => {
+    const { doc } = convert('Read[^a] then[^b]\n\n[^a]: A[^b].\n\n[^b]: B-body.\n')
+    const [, a, , b] = doc.blocks[0].c
+    expect(JSON.stringify(a)).not.toContain('B-body')
+    expect(JSON.stringify(a)).toContain('"#carve-fnref-1"')
+    expect(b).toMatchObject({ t: 'Span', c: [['carve-fnref-1', [], []], [{ t: 'Note' }]] })
+  })
+
+  it('shows the number of the note and avoids authored ids', () => {
+    const { doc } = convert('{#carve-fnref-1}\nx\n\na[^2] b[^1] c[^2]^[inline] d[^1]\n\n[^1]: one\n\n[^2]: two\n')
+    const again = doc.blocks[1].c.filter((part: any) => part.t === 'Superscript').map((part: any) => [part.c[0].c[1][0].c, part.c[0].c[2][0]])
+    expect(again).toEqual([['1', '#carve-fnref-2'], ['2', '#carve-fnref-3']])
+  })
+
+  it('numbers a figure before its caption and leaves a note without a number its label', () => {
+    const labels = (source: string) => convert(source).doc.blocks.at(-1).c.filter((part: any) => part.t === 'Superscript').map((part: any) => part.c[0].c[1][0].c)
+    expect(labels('> quote[^q]\n^ caption[^c]\n\nagain[^q] and[^c]\n\n[^q]: one\n\n[^c]: two\n')).toEqual(['1', '2'])
+    const { doc } = convert('a[^x]\n\n[^x]: b[^deep] c[^deep]\n\n[^deep]: d\n')
+    expect(JSON.stringify(doc)).toContain('[{"t":"Str","c":"deep"}],["#carve-fnref-1",""]')
+  })
+
+  it('keeps a task marker in an attributed paragraph', () => {
+    const [list] = convert('- [x] {#task}\n  here\n').doc.blocks
+    expect(list.c[0][0]).toMatchObject({ t: 'Div', c: [['task', [], []], [{ t: 'Para', c: [{ t: 'Str', c: '[x]' }, { t: 'Space' }, { t: 'Str', c: 'here' }] }]] })
+  })
+
+  it('leaves a footnote used once unwrapped', () => {
+    const { doc, losses } = convert('x[^n]\n\n[^n]: Body.\n')
+    expect(doc.blocks[0].c[1].t).toBe('Note')
+    expect(losses).toEqual([])
+  })
+
+  it('keeps the source of unresolved references', () => {
+    const { doc, losses } = convert('see [x][lost] ![alt][gone]\n')
+    expect(doc.blocks[0].c.map((part: any) => part.c)).toEqual(['see ', '[x][lost]', ' ', '![alt][gone]'])
+    expect(losses).toEqual([])
+    expect(convert('[a\u2028%%b][lost]\n').doc.blocks[0].c).toEqual([{ t: 'Str', c: '[a\u2028%%b][lost]' }])
+    expect(convert('[a\nb][lost]\n').doc.blocks[0].c.map((part: any) => part.t)).toEqual(['Str', 'SoftBreak', 'Str'])
+  })
+
+  it('keeps a link with an authored empty destination', () => {
+    expect(convert('[y]()\n').doc.blocks[0].c[0].t).toBe('Link')
+  })
+
+  it('keeps paragraph attributes', () => {
+    const { doc } = convert('[jump](#target)\n\n{#target .note lang=de}\nhere\n')
+    expect(doc.blocks[0].t).toBe('Para')
+    expect(doc.blocks[1]).toMatchObject({ t: 'Div', c: [['target', ['note'], [['lang', 'de']]], [{ t: 'Para' }]] })
+  })
+})
+
+describe('DOCX XML', () => {
+  const hasPython = spawnSync('python3', ['--version']).status === 0
+  const convert = (value: string) => {
+    const tree = upgrade(toAstJson(parse('| x |\n')) as any)
+    tree.children[0].children[0].children[0].children[0].children[0].children[0].value = value
+    return toDocx(tree)
+  }
+
+  it('replaces characters XML cannot hold and reports them', () => {
+    const { bytes, losses } = convert('A\u0001B\ud800C')
+    expect(bytes.toString('utf8')).toContain('>A\ufffdB\ufffdC<')
+    expect(losses).toHaveLength(1)
+    expect(losses[0].type).toBe('text')
+  })
+
+  it('keeps characters XML can hold', () => {
+    const { bytes, losses } = convert('A\tB 東 😀 &')
+    expect(bytes.toString('utf8')).toContain('>A\tB 東 😀 &amp;<')
+    expect(losses).toEqual([])
+  })
+
+  it.skipIf(!hasPython)('is well-formed for an XML parser', () => {
+    const script = 'import io,sys,zipfile,xml.dom.minidom as m\nz=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))\nfor n in z.namelist(): m.parseString(z.read(n))'
+    expect(spawnSync('python3', ['-c', script], { input: convert('A\u0001B').bytes }).status).toBe(0)
+  })
+})
