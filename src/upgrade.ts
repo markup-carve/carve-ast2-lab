@@ -1,4 +1,5 @@
 import { contentEntries, isOpaque } from './nodes.ts'
+import { coveredMarkers, inferGroups, tableWidth } from './table.ts'
 
 export type Tree = Record<string, any>
 
@@ -92,6 +93,8 @@ export function upgrade(tree12: Tree): Tree {
         delete node.rows
         const groups = node.rowGroups
         delete node.rowGroups
+        const covers = coveredMarkers(rows)
+        const inferred = inferGroups(rows, covers)
         let cursor = 0
         node.children = []
         const take = (count: number) => {
@@ -104,19 +107,16 @@ export function upgrade(tree12: Tree): Tree {
           for (const body of groups.bodies) node.children.push({ type: 'table_body', children: take(body.headRows + body.bodyRows), headRows: body.headRows, ...(body.rowHeadColumns === undefined ? {} : { rowHeadColumns: body.rowHeadColumns }), ...(body.attrs ? { attrs: body.attrs } : {}) })
           if (groups.footRows) node.children.push({ type: 'table_foot', children: take(groups.footRows), ...(groups.footAttrs ? { attrs: groups.footAttrs } : {}) })
         } else {
-          let headRows = 0
-          while (headRows < rows.length && rows[headRows].children?.length && rows[headRows].children.every((cell: Tree) => cell.header)) headRows++
-          if (headRows) node.children.push({ type: 'table_head', children: rows.slice(0, headRows) })
-          if (headRows < rows.length || !headRows) node.children.push({ type: 'table_body', children: rows.slice(headRows) })
+          node.children = inferred.groups
         }
         if (groups) node.data = { ...node.data, 'org.markup-carve.ast12': { ...node.data?.['org.markup-carve.ast12'], rowGroupsPresent: true } }
         const authoredColumns = node.columns ?? []
-        const width = Math.max(authoredColumns.length, ...rows.map((row: Tree) => row.children?.length ?? 0), 0)
+        const width = tableWidth(authoredColumns, rows)
         const columns = Array.from({ length: width }, (_, i) => ({ type: 'table_column', ...(authoredColumns[i] ? { authored: true, ...authoredColumns[i] } : {}) }))
-        const firstHeader = rows.find((row: Tree) => row.children?.some((cell: Tree) => cell.header))
-        firstHeader?.children.forEach((cell: Tree, i: number) => {
-          if (cell.header && cell.align && !cell.span && !cell.colspan && columns[i]) (columns[i] as Tree).resolvedAlign = cell.align
-        })
+        // Later header rows win; a covered `<` slot can carry the alignment of a delimiter row.
+        rows.slice(0, groups ? groups.headRows : inferred.headerRun).forEach((row: Tree, r: number) => row.children.forEach((cell: Tree, c: number) => {
+          if (cell.header && cell.align && (!covers[r][c] || cell.span === 'colspan')) (columns[c] as Tree).resolvedAlign = cell.align
+        }))
         for (let i = 0; i < columns.length; i++) {
           const column = columns[i] as Tree
           if (!column.resolvedAlign && column.align) column.resolvedAlign = column.align

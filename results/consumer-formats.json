@@ -2,12 +2,11 @@
   "documents": 3056,
   "pandoc": {
     "accepted": 3056,
-    "lossless": 2386,
+    "lossless": 2394,
     "lossCounts": {
       "abbreviation": 21,
       "abbreviation_def": 23,
       "caption_number": 22,
-      "cell_wrap": 34,
       "comment": 291,
       "critic_comment": 10,
       "critic_substitution": 15,
@@ -21,6 +20,7 @@
       "link_reference_definition": 171,
       "mention": 10,
       "symbol": 15,
+      "table_cell": 25,
       "tag": 19,
       "xref": 47
     },
@@ -35,14 +35,6 @@
     "failures": []
   },
   "structuralFailures": [
-    {
-      "file": "106-blocked-span-marker-renders-as-empty-cell.crv",
-      "reason": "DOCX cells 8/7"
-    },
-    {
-      "file": "107-colspan-marker-scans-left-past-a-consumed-cell.crv",
-      "reason": "DOCX cells 11/10"
-    },
     {
       "file": "146-table-as-a-block-opener-in-a-list-item.crv",
       "reason": "DOCX tables 0/1"
@@ -248,14 +240,6 @@
       "reason": "DOCX tables 0/1"
     },
     {
-      "file": "579-a-span-never-covers-another-cell-2.crv",
-      "reason": "DOCX cells 1/2"
-    },
-    {
-      "file": "579-a-span-never-covers-another-cell-2.crv",
-      "reason": "DOCX span mismatch in table 0, cell 0"
-    },
-    {
       "file": "588-a-block-quote-and-a-footnote-body-take-the-first-block-form.crv",
       "reason": "DOCX tables 0/1"
     },
@@ -266,30 +250,6 @@
     {
       "file": "589-an-explicitly-delimited-row-of-blank-cells-is-a-table-29.crv",
       "reason": "DOCX tables 0/2"
-    },
-    {
-      "file": "594-a-continuation-on-a-span-marker-joins-the-cell-the-marker-resolves-into-2.crv",
-      "reason": "DOCX cells 2/1"
-    },
-    {
-      "file": "594-a-continuation-on-a-span-marker-joins-the-cell-the-marker-resolves-into-3.crv",
-      "reason": "DOCX cells 1/2"
-    },
-    {
-      "file": "594-a-continuation-on-a-span-marker-joins-the-cell-the-marker-resolves-into-3.crv",
-      "reason": "DOCX span mismatch in table 0, cell 0"
-    },
-    {
-      "file": "594-a-continuation-on-a-span-marker-joins-the-cell-the-marker-resolves-into-4.crv",
-      "reason": "DOCX cells 5/4"
-    },
-    {
-      "file": "594-a-continuation-on-a-span-marker-joins-the-cell-the-marker-resolves-into-5.crv",
-      "reason": "DOCX cells 2/0"
-    },
-    {
-      "file": "594-a-continuation-on-a-span-marker-joins-the-cell-the-marker-resolves-into.crv",
-      "reason": "DOCX cells 4/3"
     },
     {
       "file": "611-a-table-row-or-a-definition-under-a-paragraph-ends-it-before-an-unclosed-fence-2.crv",
@@ -366,18 +326,6 @@
     {
       "file": "88-list-continuation-marker-3.crv",
       "reason": "DOCX tables 0/1"
-    },
-    {
-      "file": "98-table-span-marker-in-first-column.crv",
-      "reason": "DOCX cells 4/3"
-    },
-    {
-      "file": "98-table-span-marker-in-first-column.crv",
-      "reason": "DOCX cell text missing in table 0, cell 1"
-    },
-    {
-      "file": "98-table-span-marker-in-first-column.crv",
-      "reason": "DOCX cell text missing in table 0, cell 2"
     }
   ]
 }

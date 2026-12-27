@@ -205,3 +205,52 @@ describe('attributes named like node fields', () => {
     expect(downgrade(upgrade(original))).toEqual({ tree: original, losses: [] })
   })
 })
+
+describe('table groups inferred from header cells', () => {
+  const shape = (source: string) => {
+    const original = toAstJson(parse(source))
+    const next = upgrade(original as any)
+    expect(validate20(next), JSON.stringify(validate20.errors?.[0])).toBe(true)
+    expect(downgrade(next)).toEqual({ tree: original, losses: [] })
+    const table = next.children[0]
+    return { groups: table.children.map((g: any) => [g.type, g.children.length]), align: table.columns.map((c: any) => c.resolvedAlign) }
+  }
+
+  it('counts a merged header row as a head', () => {
+    expect(shape('|= A | < |\n| a | b |\n').groups).toEqual([['table_head', 1], ['table_body', 1]])
+    expect(shape('|= A |= B |\n|= C | ^ |\n| a | b |\n').groups).toEqual([['table_head', 2], ['table_body', 1]])
+  })
+
+  it('does not treat a blocked marker as part of a merged header', () => {
+    expect(shape('| ^ |= A |\n| a | b |\n').groups).toEqual([['table_body', 2]])
+  })
+
+  it('keeps rows together when a header cell reaches into the body', () => {
+    expect(shape('|= A |= B |\n|^ | d |\n').groups).toEqual([['table_body', 2]])
+    expect(shape('|= A |=> B |\n|^ | d |\n').align).toEqual([undefined, 'right'])
+  })
+
+  it('takes column alignment from the last header row that sets one', () => {
+    expect(shape('|=> A |\n|=< B |\n| x |\n').align).toEqual(['left'])
+    expect(shape('|=> A |\n|= B |\n| x |\n').align).toEqual(['right'])
+    expect(shape('|=> A | < |\n| x | y |\n').align).toEqual(['right', undefined])
+    expect(shape('| a |\n|=> B |\n| x |\n').align).toEqual([undefined])
+  })
+
+  it('upgrades a table with 130,000 rows', () => {
+    expect(upgrade(toAstJson(parse('| x |\n'.repeat(130000))) as any).children[0].columns).toHaveLength(1)
+  })
+
+  it('downgrades an edited boundary as an explicit group', () => {
+    const tree = upgrade(toAstJson(parse('|= H |\n|= B |\n| z |\n')) as any)
+    const [head, body] = tree.children[0].children
+    body.children.unshift(head.children.pop())
+    expect(validate20(tree)).toBe(true)
+    const { tree: back, losses } = downgrade(tree)
+    expect(losses).toEqual([])
+    expect(validate12(back)).toBe(true)
+    expect(back.children[0].rowGroups).toEqual({ headRows: 1, bodies: [{ headRows: 0, bodyRows: 2 }], footRows: 0 })
+    expect(upgrade(back).children[0].children.map((g: any) => g.children.length)).toEqual([1, 2])
+    expect(renderCarve(fromAstJson(back as any))).toContain('{header-rows=1}')
+  })
+})

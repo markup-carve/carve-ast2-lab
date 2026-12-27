@@ -130,3 +130,64 @@ describe('footnote index', () => {
     expect(toPandoc(tree).losses).toEqual([])
   })
 })
+
+describe('merged table cells', () => {
+  const convert = (source: string) => toPandoc(upgrade(toAstJson(parse(source)) as any))
+  const flat = (value: any): string => {
+    if (Array.isArray(value)) return value.map(flat).join('')
+    if (value?.t === 'Str') return value.c
+    if (value?.t === 'Space') return ' '
+    return value?.c ? flat(value.c) : ''
+  }
+  const grid = (part: any[]) => part.map((row) => row[1].map((cell: any) => [flat(cell[4]), cell[2], cell[3]]))
+  const parts = (source: string) => {
+    const { doc, losses } = convert(source)
+    const [, , , head, bodies] = doc.blocks[0].c
+    return { head: grid(head[1]), body: bodies.flatMap((body: any) => [...grid(body[2]), ...grid(body[3])]), losses: losses.map((loss) => loss.type) }
+  }
+  const xml = (source: string) => toDocx(upgrade(toAstJson(parse(source)) as any)).bytes.toString('latin1')
+
+  it('Pandoc keeps the content of a blocked marker', () => {
+    expect(parts('| ^ | < |\n+ x | y |\n')).toEqual({ head: [], body: [[['x y', 1, 2]]], losses: [] })
+    expect(parts('| a | b |\n| ^ | < |\n+ x | y |\n').body).toEqual([[['a x', 2, 1], ['b', 1, 1]], [['y', 1, 1]]])
+  })
+
+  it('Pandoc writes a merged header', () => {
+    expect(parts('|= A | < |\n| a | b |\n')).toEqual({ head: [[['A', 1, 2]]], body: [[['a', 1, 1], ['b', 1, 1]]], losses: [] })
+  })
+
+  it('Pandoc keeps columns under a header merged into the body', () => {
+    const { head, body, losses } = parts('|= A |= B |\n|^ | d |\n')
+    expect(head).toEqual([])
+    expect(body).toEqual([[['A', 2, 1], ['B', 1, 1]], [['d', 1, 1]]])
+    expect(losses).toEqual(['table_cell', 'table_cell'])
+  })
+
+  it('Pandoc ends a merge at an authored group boundary and reports it', () => {
+    const { head, body, losses } = parts('{header-rows=1}\n| H | G |\n| ^ | b |\n')
+    expect(head).toEqual([[['H', 1, 1], ['G', 1, 1]]])
+    expect(body).toEqual([[['', 1, 1], ['b', 1, 1]]])
+    expect(losses).toEqual(['table_cell'])
+  })
+
+  it('DOCX keeps the content of a blocked marker', () => {
+    const out = xml('| a | b |\n| ^ | < |\n+ x | y |\n')
+    expect(out).toContain('>y</w:t>')
+    expect(out.match(/<w:tc>/g)).toHaveLength(4)
+  })
+
+  it('DOCX repeats the width of a merged cell in its later rows', () => {
+    expect(xml('| A | < | C |\n| ^ | < | d |\n')).toContain('<w:gridSpan w:val="2"/><w:vMerge w:val="continue"/>')
+  })
+
+  it('DOCX marks a merged header row', () => {
+    expect(xml('|= A | < |\n| a | b |\n')).toContain('<w:tblHeader w:val="true"/>')
+  })
+
+  it('both writers accept 130,000 rows', () => {
+    const row = { type: 'table_row', children: [{ type: 'table_cell', header: false, children: [] }] }
+    const tree = document([{ type: 'table', children: [{ type: 'table_body', children: Array(130000).fill(row) }] }])
+    expect(toPandoc(tree).doc.blocks[0].c[4][0][3]).toHaveLength(130000)
+    expect(toDocx(tree).losses).toEqual([])
+  })
+})

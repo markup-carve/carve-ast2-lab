@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { contentEntries } from '../nodes.ts'
+import { coveredMarkers, tableWidth } from '../table.ts'
 import type { Tree } from '../upgrade.ts'
 
 export interface Loss { type: string, path: string }
@@ -29,6 +30,7 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
     switch (node.type) {
       case 'text': case 'escaped_text': case 'literal_inline': return [item('Str', node.value ?? '')]
       case 'soft_break': return [item('SoftBreak')]
+      case 'cell_wrap': return [item('Space')]
       case 'hard_break': return [item('LineBreak')]
       case 'non_breaking_space': return [item('Str', '\u00a0')]
       case 'smart_punctuation': return [item('Str', node.glyph ?? node.source ?? '')]
@@ -60,20 +62,27 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
       default: return loss(node, path)
     }
   }
-  const cell = (node: Tree, path: string, column: Tree | undefined) => [attr(node), align(node.align ?? column?.resolvedAlign), node.rowspan ?? 1, node.colspan ?? 1, blocks(node.children, `${path}/children`)]
-  const row = (node: Tree, path: string, columns: Tree[]) => [attr(node), (node.children ?? []).flatMap((child: Tree, i: number) => child.span ? [] : [cell(child, `${path}/children/${i}`, columns[i])])]
+  const cell = (node: Tree, path: string, column: Tree | undefined, rowsLeft: number, isHeader: boolean) => {
+    // Pandoc has no merge across row groups and no header cell in a body row.
+    if ((node.rowspan ?? 1) > rowsLeft || (node.header && !isHeader)) loss(node, path)
+    return [attr(node), align(node.align ?? column?.resolvedAlign), Math.min(node.rowspan ?? 1, rowsLeft), node.colspan ?? 1, blocks(node.children, `${path}/children`)]
+  }
+  const rows = (nodes: Tree[] = [], path: string, columns: Tree[], headerColumns = Infinity) => {
+    const covers = coveredMarkers(nodes)
+    return nodes.map((node, r) => [attr(node), (node.children ?? []).flatMap((child: Tree, c: number) => covers[r][c] ? [] : [cell(child, `${path}/${r}/children/${c}`, columns[c], nodes.length - r, c < headerColumns)])])
+  }
   function caption(node?: Tree, path = ''): any[] { return [node?.short ? inlineList(node.short, `${path}/short`) : null, node ? blocks(node.children, `${path}/children`) : []] }
   function table(node: Tree, path: string): any {
     const columns = node.columns ?? []
     const groups = node.children ?? []
     const allRows = groups.flatMap((group: Tree) => group.children ?? [])
-    const width = Math.max(columns.length, ...allRows.map((r: Tree) => r.children?.length ?? 0), 0)
+    const width = tableWidth(columns, allRows)
     const specs = Array.from({ length: width }, (_, i) => [align(columns[i]?.resolvedAlign), item('ColWidthDefault')])
     const head = groups.find((group: Tree) => group.type === 'table_head')
     const foot = groups.find((group: Tree) => group.type === 'table_foot')
-    const heads = [attr(head ?? {}), (head?.children ?? []).map((r: Tree, i: number) => row(r, `${path}/children/head/${i}`, columns))]
-    const bodies = groups.filter((group: Tree) => group.type === 'table_body').map((group: Tree, i: number) => [attr(group), group.rowHeadColumns ?? 0, (group.children ?? []).slice(0, group.headRows ?? 0).map((r: Tree, j: number) => row(r, `${path}/children/body/${i}/head/${j}`, columns)), (group.children ?? []).slice(group.headRows ?? 0).map((r: Tree, j: number) => row(r, `${path}/children/body/${i}/rows/${j}`, columns))])
-    const feet = [attr(foot ?? {}), (foot?.children ?? []).map((r: Tree, i: number) => row(r, `${path}/children/foot/${i}`, columns))]
+    const heads = [attr(head ?? {}), rows(head?.children, `${path}/children/head`, columns)]
+    const bodies = groups.filter((group: Tree) => group.type === 'table_body').map((group: Tree, i: number) => [attr(group), group.rowHeadColumns ?? 0, rows((group.children ?? []).slice(0, group.headRows ?? 0), `${path}/children/body/${i}/head`, columns), rows((group.children ?? []).slice(group.headRows ?? 0), `${path}/children/body/${i}/rows`, columns, group.rowHeadColumns ?? 0)])
+    const feet = [attr(foot ?? {}), rows(foot?.children, `${path}/children/foot`, columns, 0)]
     return item('Table', [attr(node), caption(node.caption, `${path}/caption`), specs, heads, bodies, feet])
   }
   function block(node: Tree, path: string): any[] {

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { coveredMarkers, tableWidth } from '../table.ts'
 import type { Tree } from '../upgrade.ts'
 import type { Loss } from './pandoc.ts'
 
@@ -47,13 +48,17 @@ export function toDocx(tree: Tree): { bytes: Buffer, losses: Loss[] } {
   const blocks = (nodes: Tree[] = [], path: string): string => nodes.map((node, i) => block(node, `${path}/${i}`)).join('')
   function table(node: Tree, path: string): string {
     const rows = (node.children ?? []).flatMap((group: Tree, gi: number) => (group.children ?? []).map((row: Tree, ri: number) => ({ row, group, path: `${path}/children/${gi}/children/${ri}` })))
-    const width = Math.max(node.columns?.length ?? 0, ...rows.map(({ row }: any) => row.children?.length ?? 0), 1)
+    const bare = rows.map(({ row }: any) => row)
+    const covers = coveredMarkers(bare)
+    const width = tableWidth(node.columns ?? [], bare, 1)
     const grid = `<w:tblGrid>${Array.from({ length: width }, () => '<w:gridCol w:w="2400"/>').join('')}</w:tblGrid>`
-    const content = rows.map(({ row, group, path: rowPath }: any) => `<w:tr>${group.type === 'table_head' ? '<w:trPr><w:tblHeader w:val="true"/></w:trPr>' : ''}${(row.children ?? []).map((cell: Tree, ci: number) => {
+    const content = rows.map(({ row, group, path: rowPath }: any, ri: number) => `<w:tr>${group.type === 'table_head' ? '<w:trPr><w:tblHeader w:val="true"/></w:trPr>' : ''}${(row.children ?? []).map((cell: Tree, ci: number) => {
       const cp = `${rowPath}/children/${ci}`
-      if (cell.span === 'colspan') return ''
-      const span = cell.colspan ? `<w:gridSpan w:val="${cell.colspan}"/>` : ''
-      const merge = cell.span === 'rowspan' ? '<w:vMerge w:val="continue"/>' : cell.rowspan ? '<w:vMerge w:val="restart"/>' : ''
+      const cover = covers[ri][ci]
+      if (cover && !cover.leads) return ''
+      const colspan = (cover?.origin ?? cell).colspan
+      const span = colspan ? `<w:gridSpan w:val="${colspan}"/>` : ''
+      const merge = cover ? '<w:vMerge w:val="continue"/>' : cell.rowspan ? '<w:vMerge w:val="restart"/>' : ''
       const alignment = cell.align ?? node.columns?.[ci]?.resolvedAlign
       const body = (cell.children ?? []).map((child: Tree, bi: number) => ['paragraph', 'cell_paragraph'].includes(child.type)
         ? para(child.children, `${cp}/children/${bi}/children`, undefined, alignment)
