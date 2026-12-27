@@ -167,6 +167,25 @@ describe('downgrade of 2.0-only shapes', () => {
     expect(losses).toEqual(['/children/0/children/0/children/0/children/0/children/0/type'])
   })
 
+  it('turns a cell join into a line break where the cell has other blocks', () => {
+    const tree = upgrade(toAstJson(parse('| abc |\n')) as any)
+    const cell = tree.children[0].children[0].children[0].children[0]
+    delete cell.sourceContent
+    cell.children[0].children.push({ type: 'cell_wrap', line: 1 }, { type: 'text', value: 'd' })
+    cell.children.push(upgrade(toAstJson(parse('- x\n')) as any).children[0])
+    const { node } = valid(tree)
+    expect(node.rows[0].cells[0].blocks[0].children[1]).toEqual({ type: 'soft_break' })
+    const again = upgrade(downgrade(tree).tree as any)
+    expect(validate20(again), JSON.stringify(validate20.errors?.[0])).toBe(true)
+  })
+
+  it('reports a block image flag on an unwrapped cell and leaves metadata alone', () => {
+    const tree = upgrade(toAstJson(parse('| abc |\n')) as any)
+    tree.children[0].children[0].children[0].children[0].children[0].blockImage = true
+    tree.metadata = { type: 'table_cell' }
+    expect(valid(tree).losses).toEqual(['/children/0/children/0/children/0/children/0/children/0/blockImage', '/metadata'])
+  })
+
   it('writes a figure around an unsupported block as a composite figure and reports it', () => {
     const tree = upgrade(toAstJson(parse('![fig](x)\n^ cap\n')) as any)
     tree.children[0].children = [...upgrade(toAstJson(parse('# hi\n\ntext\n')) as any).children]

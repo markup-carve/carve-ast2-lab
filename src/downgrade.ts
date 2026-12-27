@@ -25,6 +25,9 @@ function move(node: Tree, from: string, to: string) {
   }
 }
 
+// Only inline cells may hold a `cell_wrap`; in a paragraph the same join is a `soft_break`.
+const withoutCellWrap = (node: Tree): Tree => node.type === 'cell_wrap' ? { type: 'soft_break', ...(node.pos ? { pos: node.pos } : {}) } : node
+
 export function downgrade(tree20: Tree): DowngradeResult {
   const losses: string[] = []
   function unpackCaption(caption: Tree, path: string): any[] {
@@ -138,7 +141,7 @@ export function downgrade(tree20: Tree): DowngradeResult {
         if (node.sourceContent === 'inline' || (node.sourceContent === undefined && node.children.length === 1 && node.children[0].type === 'cell_paragraph')) {
           const wrapper = node.children[0]
           if (node.children.length !== 1 || wrapper?.type !== 'cell_paragraph') losses.push(`${path}/children`)
-          for (const key of ['attrs', 'pos', 'segments', 'metadata', 'dir', 'lang']) {
+          for (const key of ['attrs', 'pos', 'segments', 'metadata', 'dir', 'lang', 'blockImage']) {
             if (key in (wrapper ?? {})) losses.push(`${path}/children/0/${key}`)
           }
           node.children = wrapper?.children ?? []
@@ -147,7 +150,7 @@ export function downgrade(tree20: Tree): DowngradeResult {
           node.blocks = node.children.map((child: Tree, i: number) => {
             if (child.type !== 'cell_paragraph') return child
             losses.push(`${path}/children/${i}/type`)
-            return { ...child, type: 'paragraph' }
+            return { ...child, type: 'paragraph', children: child.children.map(withoutCellWrap) }
           })
           delete node.children
         }
