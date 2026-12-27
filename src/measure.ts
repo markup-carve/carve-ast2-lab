@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, toAstJson, fromAstJson, renderCarve } from '@markup-carve/carve'
 import { Ajv2020 } from 'ajv/dist/2020.js'
+import { isNode, isOpaque } from './nodes.ts'
 
 export const SPEC_DIR = fileURLToPath(new URL('../spec/', import.meta.url))
 export const CORPUS_DIR = join(SPEC_DIR, 'tests/corpus')
@@ -33,8 +34,12 @@ export interface DocResult {
 export function countNodes(value: unknown): number {
   if (Array.isArray(value)) return value.reduce((n: number, v) => n + countNodes(v), 0)
   if (value === null || typeof value !== 'object') return 0
-  const self = typeof (value as { type?: unknown }).type === 'string' ? 1 : 0
-  return self + Object.values(value).reduce((n: number, v) => n + countNodes(v), 0)
+  let count = isNode(value) ? 1 : 0
+  for (const key of Object.keys(value)) {
+    const child = (value as Record<string, unknown>)[key]
+    if (typeof child === 'object' && !isOpaque(value, key)) count += countNodes(child)
+  }
+  return count
 }
 
 export function measureDoc(file: string, validate: ReturnType<typeof loadValidator>): DocResult {

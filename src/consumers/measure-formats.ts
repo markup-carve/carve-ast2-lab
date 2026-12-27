@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { parse, toAstJson } from '@markup-carve/carve'
 import { corpusFiles } from '../measure.ts'
+import { contentEntries } from '../nodes.ts'
 import { upgrade, type Tree } from '../upgrade.ts'
 import { toPandoc, validatePandoc } from './pandoc.ts'
 import { toDocx, validateDocx } from './docx.ts'
@@ -25,7 +26,7 @@ function nodes(tree: Tree, type: string): Tree[] {
     if (Array.isArray(value)) { value.forEach(visit); return }
     if (!value || typeof value !== 'object') return
     if (value.type === type) found.push(value)
-    Object.values(value).forEach(visit)
+    for (const [, child] of contentEntries(value)) visit(child)
   }
   visit(tree)
   return found

@@ -4,13 +4,14 @@ import { join, basename } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { parse, toAstJson } from '@markup-carve/carve'
 import { corpusFiles } from '../measure.ts'
+import { contentEntries } from '../nodes.ts'
 import { upgrade, type Tree } from '../upgrade.ts'
 import { toDocx } from './docx.ts'
 
 function hasTarget(value: any): boolean {
   if (Array.isArray(value)) return value.some(hasTarget)
   if (!value || typeof value !== 'object') return false
-  return value.type === 'table' || value.type === 'figure' || Object.values(value).some(hasTarget)
+  return value.type === 'table' || value.type === 'figure' || contentEntries(value).some(([, child]) => hasTarget(child))
 }
 const dir = mkdtempSync(join(tmpdir(), 'carve-soffice-'))
 const failures: { file: string, error: string }[] = []

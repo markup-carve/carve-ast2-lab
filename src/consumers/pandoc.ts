@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { contentEntries } from '../nodes.ts'
 import type { Tree } from '../upgrade.ts'
 
 export interface Loss { type: string, path: string }
@@ -17,7 +18,7 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
     if (Array.isArray(value)) { value.forEach((child, i) => index(child, `${path}/${i}`)); return }
     if (!value || typeof value !== 'object') return
     if (value.type === 'footnote' && value.key && !footnotes.has(value.key)) footnotes.set(value.key, { node: value, path })
-    for (const [key, child] of Object.entries(value)) index(child, `${path}/${key}`)
+    for (const [key, child] of contentEntries(value)) index(child, `${path}/${key}`)
   }
   index(tree, '')
   const loss = (node: Tree, path: string) => { losses.push({ type: node.type, path }); return [] }
