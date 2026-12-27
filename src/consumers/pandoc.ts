@@ -13,8 +13,8 @@ const align = (value?: string) => item(value === 'left' ? 'AlignLeft' : value ==
 export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
   const losses: Loss[] = []
   const footnotes = new Map<string, { node: Tree, path: string }>()
-  const usedFootnotes = new Set<string>()
-  const activeFootnotes = new Set<string>()
+  // Undefined while the note's own body is being written.
+  const notes = new Map<string, { note: Tree, id: string } | undefined>()
   function index(value: any, path: string) {
     if (Array.isArray(value)) { value.forEach((child, i) => index(child, `${path}/${i}`)); return }
     if (!value || typeof value !== 'object') return
@@ -25,6 +25,10 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
   const loss = (node: Tree, path: string) => { losses.push({ type: node.type, path }); return [] }
   const inlineList = (nodes: Tree[] = [], path: string): any[] => nodes.flatMap((node, i) => inline(node, `${path}/${i}`))
   const blocks = (nodes: Tree[] = [], path: string): any[] => nodes.flatMap((node, i) => block(node, `${path}/${i}`))
+  const unresolved = (node: Tree, destination?: string) => node.key !== undefined && destination === undefined
+  // An unresolved reference is its literal source; a comment-only line in it renders empty.
+  const sourceText = (node: Tree, path: string): any[] => node.rawRef === undefined ? loss(node, path)
+    : node.rawRef.replace(/^[ \t]*%%.*$/gm, '').split('\n').flatMap((line: string, i: number) => [...(i ? [item('SoftBreak')] : []), item('Str', line)])
   function inline(node: Tree, path: string): any[] {
     const content = () => inlineList(node.children, `${path}/children`)
     switch (node.type) {
@@ -44,20 +48,31 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
       case 'subscript': return [item('Subscript', content())]
       case 'small_caps': return [item('SmallCaps', content())]
       case 'span': return [item('Span', [attr(node), content()])]
-      case 'link': return [item('Link', [attr(node), content(), [node.href ?? '', node.tooltip ?? '']])]
-      case 'image': return [item('Image', [attr(node), node.decorative ? [] : [item('Str', node.alt ?? '')], [node.src ?? '', node.tooltip ?? '']])]
+      case 'link':
+        if (unresolved(node, node.href)) return sourceText(node, path)
+        return [item('Link', [attr(node), content(), [node.href ?? '', node.tooltip ?? '']])]
+      case 'image':
+        if (unresolved(node, node.src)) return sourceText(node, path)
+        return [item('Image', [attr(node), node.decorative ? [] : [item('Str', node.alt ?? '')], [node.src ?? '', node.tooltip ?? '']])]
       case 'autolink': return [item('Link', [attr(node), [item('Str', node.text ?? node.href ?? '')], [node.href ?? '', '']])]
       case 'raw_inline': return [item('RawInline', [node.format ?? '', node.value ?? ''])]
       case 'math': return [item('Math', [item(node.display ? 'DisplayMath' : 'InlineMath'), node.value ?? ''])]
       case 'inline_footnote': return [item('Note', [item('Para', content())])]
       case 'footnote_ref': {
         const entry = footnotes.get(node.key)
-        if (!entry || activeFootnotes.has(node.key)) return loss(node, path)
-        activeFootnotes.add(node.key)
-        usedFootnotes.add(node.key)
-        const body = blocks(entry.node.children, `${entry.path}/children`)
-        activeFootnotes.delete(node.key)
-        return [item('Note', body)]
+        const written = notes.get(node.key)
+        if (!entry || (notes.has(node.key) && !written)) return loss(node, path)
+        if (written) {
+          // Pandoc notes have no identity: a further reference links back to the one note.
+          if (written.note.t === 'Note') Object.assign(written.note, item('Span', [[written.id, [], []], [item('Note', written.note.c)]]))
+          loss(node, path)
+          return [item('Superscript', [item('Link', [['', [], []], [item('Str', node.key)], [`#${written.id}`, '']])])]
+        }
+        const id = `carve-fnref-${notes.size + 1}`
+        notes.set(node.key, undefined)
+        const note = item('Note', blocks(entry.node.children, `${entry.path}/children`))
+        notes.set(node.key, { note, id })
+        return [note]
       }
       default: return loss(node, path)
     }
@@ -88,7 +103,11 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
   function block(node: Tree, path: string): any[] {
     const content = () => blocks(node.children, `${path}/children`)
     switch (node.type) {
-      case 'paragraph': return [item('Para', inlineList(node.children, `${path}/children`))]
+      case 'paragraph': {
+        const para = item('Para', inlineList(node.children, `${path}/children`))
+        const attrs = attr(node)
+        return attrs[0] || attrs[1].length || attrs[2].length ? [item('Div', [attrs, [para]])] : [para]
+      }
       case 'cell_paragraph': return [item('Plain', inlineList(node.children, `${path}/children`))]
       case 'heading': return [item('Header', [node.level ?? 1, attr(node), inlineList(node.children, `${path}/children`)])]
       case 'code_block': {
@@ -138,7 +157,7 @@ export function toPandoc(tree: Tree): { doc: Tree, losses: Loss[] } {
     }
   }
   const converted = blocks(tree.children, '/children')
-  for (const [key, entry] of footnotes) if (!usedFootnotes.has(key)) loss(entry.node, entry.path)
+  for (const [key, entry] of footnotes) if (!notes.has(key)) loss(entry.node, entry.path)
   return { doc: { 'pandoc-api-version': [1, 23, 1], meta: {}, blocks: converted }, losses }
 }
 export function validatePandoc(doc: Tree): { ok: boolean, native: string, error: string } {

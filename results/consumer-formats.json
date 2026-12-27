@@ -2,7 +2,7 @@
   "documents": 3056,
   "pandoc": {
     "accepted": 3056,
-    "lossless": 2394,
+    "lossless": 2391,
     "lossCounts": {
       "abbreviation": 21,
       "abbreviation_def": 23,
@@ -12,16 +12,16 @@
       "critic_substitution": 15,
       "directive": 7,
       "figure_group": 15,
-      "footnote": 36,
-      "footnote_ref": 33,
+      "footnote": 37,
+      "footnote_ref": 37,
       "frontmatter": 6,
       "inline_extension": 15,
       "insert": 17,
       "link_reference_definition": 171,
       "mention": 10,
-      "symbol": 15,
+      "symbol": 12,
       "table_cell": 25,
-      "tag": 19,
+      "tag": 18,
       "xref": 47
     },
     "failures": []
