@@ -29,10 +29,10 @@
       ]
     },
     "2.0": {
-      "totalNodes": 28508,
-      "reached": 28508,
-      "childrenReached": 27523,
-      "childrenShare": 0.9654482952153781,
+      "totalNodes": 28512,
+      "reached": 28512,
+      "childrenReached": 27527,
+      "childrenShare": 0.9654531425364759,
       "missing": 0,
       "schemaSlotNames": [
         "annotation",

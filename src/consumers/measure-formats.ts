@@ -3,6 +3,7 @@ import { basename, join } from 'node:path'
 import { parse, toAstJson } from '@markup-carve/carve'
 import { corpusFiles } from '../measure.ts'
 import { contentEntries } from '../nodes.ts'
+import { coveredMarkers } from '../table.ts'
 import { upgrade, type Tree } from '../upgrade.ts'
 import { toPandoc, validatePandoc } from './pandoc.ts'
 import { toDocx, validateDocx } from './docx.ts'
@@ -31,6 +32,11 @@ function nodes(tree: Tree, type: string): Tree[] {
   visit(tree)
   return found
 }
+function visibleCells(rows: Tree[]): Tree[] {
+  const covers = coveredMarkers(rows)
+  return rows.flatMap((row, r) => row.children.filter((_: Tree, c: number) => !covers[r][c]))
+}
+const words = (cell: Tree) => nodes(cell, 'text').flatMap((part) => String(part.value ?? '').split(/\s+/)).filter(Boolean).map((word) => JSON.stringify(word).slice(1, -1))
 function flush() {
   if (!batch.length) return
   const combined = { 'pandoc-api-version': [1, 23, 1], meta: {}, blocks: batch.flatMap(({ file, doc }) => [{ t: 'Div', c: [[file, [], []], doc.blocks] }]) }
@@ -72,11 +78,15 @@ for (const file of files) {
   if (pandocTables.length < tables.length) structuralFailures.push({ file: basename(file), reason: `Pandoc tables ${pandocTables.length}/${tables.length}` })
   if (pandocFigures.length < figures.length) structuralFailures.push({ file: basename(file), reason: `Pandoc figures ${pandocFigures.length}/${figures.length}` })
   for (let ti = 0; ti < Math.min(tables.length, pandocTables.length); ti++) {
-    const expected = nodes(tables[ti], 'table_cell').filter((cell) => !cell.span).length
+    const expected = tables[ti].children.flatMap((group: Tree) => visibleCells(group.children))
     const parts = pandocTables[ti].c
     const rows = [...(parts[3]?.[1] ?? []), ...(parts[4] ?? []).flatMap((body: any) => [...body[2], ...body[3]]), ...(parts[5]?.[1] ?? [])]
-    const actual = rows.reduce((count: number, row: any) => count + (row[1]?.length ?? 0), 0)
-    if (actual !== expected) structuralFailures.push({ file: basename(file), reason: `Pandoc cells ${actual}/${expected}` })
+    const actual = rows.flatMap((row: any) => row[1] ?? [])
+    if (actual.length !== expected.length) structuralFailures.push({ file: basename(file), reason: `Pandoc cells ${actual.length}/${expected.length}` })
+    expected.forEach((cell: Tree, ci: number) => {
+      const output = JSON.stringify(actual[ci]?.[4] ?? '')
+      if (words(cell).some((word) => !output.includes(word))) structuralFailures.push({ file: basename(file), reason: `Pandoc cell text missing in table ${ti}, cell ${ci}` })
+    })
   }
   if (!converted.losses.length) pandocLossless++
   for (const loss of converted.losses) lossCounts[loss.type] = (lossCounts[loss.type] ?? 0) + 1
@@ -101,7 +111,7 @@ for (const file of files) {
       }
       collectPandoc(checked.json)
       for (let ti = 0; ti < Math.min(tables.length, outputTables.length); ti++) {
-        const sourceCells = nodes(tables[ti], 'table_cell').filter((cell) => !cell.span)
+        const sourceCells = visibleCells(tables[ti].children.flatMap((group: Tree) => group.children))
         const tableParts = outputTables[ti].c
         const outputRows = [
           ...(tableParts[3]?.[1] ?? []),
@@ -114,9 +124,8 @@ for (const file of files) {
           const source = sourceCells[ci]
           const output = outputCells[ci]
           if ((source.rowspan ?? 1) !== output[2] || (source.colspan ?? 1) !== output[3]) structuralFailures.push({ file: basename(file), reason: `DOCX span mismatch in table ${ti}, cell ${ci}` })
-          const sourceWords = nodes(source, 'text').map((part) => String(part.value ?? '')).join('').trim().split(/\s+/).filter(Boolean)
           const outputText = JSON.stringify(output[4])
-          if (sourceWords.some((word) => !outputText.includes(word))) structuralFailures.push({ file: basename(file), reason: `DOCX cell text missing in table ${ti}, cell ${ci}` })
+          if (words(source).some((word) => !outputText.includes(word))) structuralFailures.push({ file: basename(file), reason: `DOCX cell text missing in table ${ti}, cell ${ci}` })
         }
       }
 

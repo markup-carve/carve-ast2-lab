@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { isOpaque } from './nodes.ts'
+import { inferGroups } from './table.ts'
 import type { Tree } from './upgrade.ts'
 
 const schema12 = JSON.parse(readFileSync(new URL('../spec/resources/ast-schema.json', import.meta.url), 'utf8'))
@@ -102,8 +103,9 @@ export function downgrade(tree20: Tree): DowngradeResult {
         const groups = node.children
         node.rows = groups.flatMap((g: Tree) => g.children)
         // 1.2 can spell any grouping through `rowGroups`; only the shape the upgrader infers for an ungrouped table omits it.
-        const inferred = groups.every((g: Tree, i: number) => !g.attrs && g.headRows === undefined && g.rowHeadColumns === undefined
-          && (g.type === 'table_head' ? i === 0 : g.type === 'table_body' && i === groups.length - 1))
+        const expected = inferGroups(value.children.flatMap((g: Tree) => g.children)).groups
+        const inferred = groups.length === expected.length && groups.every((g: Tree, i: number) => !g.attrs && g.headRows === undefined && g.rowHeadColumns === undefined
+          && g.type === expected[i].type && g.children.length === expected[i].children.length)
         if (legacy?.rowGroupsPresent || !inferred) {
           const head = groups.find((g: Tree) => g.type === 'table_head')
           const foot = groups.find((g: Tree) => g.type === 'table_foot')
